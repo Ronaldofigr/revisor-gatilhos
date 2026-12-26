@@ -1,0 +1,55 @@
+name: Revisor Semanal de Gatilhos
+
+on:
+  schedule:
+    - cron: "0 4 * * 1" # Toda segunda-feira às 04:00 UTC
+  workflow_dispatch: {}
+
+concurrency:
+  group: revisor-gatilhos-semanal
+  cancel-in-progress: false
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Executar testes unitários do revisor
+        run: python -m unittest test_revisor_gatilhos.py -v
+
+      - name: Baixar artefato mais recente da auditoria diária
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: auditoria-conciliada
+          path: .
+
+      - name: Rodar revisor de gatilhos
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          REVISOR_GEMINI_MODEL: "gemini-2.5-flash"
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ ! -f alertas_conciliados.csv ]; then
+            echo "alertas_conciliados.csv não encontrado; pulando revisão semanal."
+            exit 0
+          fi
+          python revisor_gatilhos.py
+
+      - name: Publicar parecer JSON e resumo
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parecer-gatilhos-semanal
+          path: |
+            sugestoes_gatilhos.json
+            resumo_revisor_tg.txt
+          if-no-files-found: ignore
